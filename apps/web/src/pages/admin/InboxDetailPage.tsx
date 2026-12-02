@@ -451,7 +451,20 @@ function WebhookOverrideToggle({ inbox }: { inbox: InboxDetailDto }) {
         method: 'PATCH',
         body: { registerWebhook: enabling },
       }),
-    onSuccess: () => {
+    onSuccess: (updated) => {
+      // A API não falha a requisição quando a Meta recusa a assinatura: grava o
+      // motivo em `connectionError` e devolve a caixa. Sem esta checagem a tela
+      // anunciava sucesso com o destino inalterado (ex.: token expirado).
+      if (updated.webhookOverride !== enabling) {
+        toast.error(
+          updated.connectionError ??
+            'A Meta não aceitou a mudança do destino dos webhooks.',
+        );
+        void queryClient.invalidateQueries({ queryKey: ['inboxes'] });
+        setConfirming(false);
+        return;
+      }
+
       toast.success(
         enabling
           ? 'Webhooks desta conta passam a chegar nesta plataforma.'
@@ -593,7 +606,7 @@ function TemplateRow({ inboxId, template }: { inboxId: string; template: Templat
         {templateBodyText(template.components) || '—'}
       </p>
 
-      {template.rejectedReason && (
+      {template.rejectedReason && template.rejectedReason !== 'NONE' && (
         <p className="mt-2 text-xs text-danger-400">
           Motivo da recusa: {template.rejectedReason}
         </p>

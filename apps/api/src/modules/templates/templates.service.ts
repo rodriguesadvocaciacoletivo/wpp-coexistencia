@@ -87,7 +87,7 @@ export class TemplatesService {
         category: normalizeCategory(template.category),
         status: normalizeStatus(template.status),
         components: (template.components ?? []) as unknown as Prisma.InputJsonValue,
-        rejectedReason: template.rejected_reason ?? null,
+        rejectedReason: normalizeRejectedReason(template.rejected_reason),
         qualityScore: template.quality_score?.score ?? null,
         syncedAt,
       };
@@ -316,7 +316,7 @@ export class TemplatesService {
       where: { inboxId: inbox.id, name: templateName, language },
       data: {
         status: normalizeStatus(status),
-        rejectedReason: reason ?? null,
+        rejectedReason: normalizeRejectedReason(reason),
         syncedAt: new Date(),
       },
     });
@@ -346,6 +346,15 @@ function normalizeCategory(value: string): TemplateCategory {
   return upper === 'MARKETING' || upper === 'AUTHENTICATION'
     ? (upper as TemplateCategory)
     : 'UTILITY';
+}
+
+/**
+ * A Meta devolve `rejected_reason: "NONE"` em template aprovado. Guardar o
+ * texto faz a tela exibir "Motivo da recusa: NONE" como se fosse um erro.
+ */
+function normalizeRejectedReason(value: string | null | undefined): string | null {
+  const reason = value?.trim();
+  return reason && reason.toUpperCase() !== 'NONE' ? reason : null;
 }
 
 /**
