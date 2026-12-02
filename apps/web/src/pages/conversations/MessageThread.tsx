@@ -155,8 +155,15 @@ function MessageBubble({ message }: { message: MessageDto }) {
         )}
 
         {message.type === 'unsupported' && (
-          <p className="text-sm italic text-content-300">
-            Mensagem de tipo não suportado.
+          <p
+            className={cn(
+              'text-sm italic',
+              isInbound ? 'text-content-300' : 'text-white/80',
+            )}
+          >
+            {message.payload?.rawType === 'media_placeholder'
+              ? 'Mídia do histórico — a Meta só envia os arquivos dos últimos 14 dias.'
+              : 'Mensagem de tipo não suportado.'}
           </p>
         )}
 
@@ -172,7 +179,12 @@ function MessageBubble({ message }: { message: MessageDto }) {
               title="Enviada pelo aplicativo do celular"
             >
               <Smartphone className="size-3" aria-hidden />
-              celular
+              enviada pelo celular
+            </span>
+          )}
+          {message.payload?.imported === 'history' && (
+            <span title="Importada do histórico do app no momento da conexão">
+              · histórico
             </span>
           )}
           <span>{formatTime(message.createdAt)}</span>

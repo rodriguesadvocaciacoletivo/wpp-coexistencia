@@ -248,6 +248,26 @@ model Inbox {
   /// que a Meta limita a 24h após o onboarding de coexistência.
   coexistenceSyncedAt DateTime? @map("coexistence_synced_at")
 
+  // Fase 7 — coexistência. Ver docs/adr/001-onboarding-duplo.md.
+
+  /// Conclusão do Embedded Signup de coexistência. A Meta conta as 24h para
+  /// pedir a sincronização de contatos e histórico a partir daqui — depois
+  /// disso, só refazendo o onboarding.
+  coexistenceOnboardedAt DateTime? @map("coexistence_onboarded_at")
+
+  /// requested | received | failed. Texto livre para não exigir migration a
+  /// cada estado novo que a Meta inventar.
+  contactsSyncStatus    String? @map("contacts_sync_status") @db.VarChar(24)
+  /// `request_id` devolvido pela Meta — é o que o suporte dela pede.
+  contactsSyncRequestId String? @map("contacts_sync_request_id") @db.VarChar(128)
+
+  /// requested | in_progress | completed | declined | failed.
+  historySyncStatus    String? @map("history_sync_status") @db.VarChar(24)
+  historySyncRequestId String? @map("history_sync_request_id") @db.VarChar(128)
+  /// 0 a 100, como a Meta informa em cada lote do webhook `history`.
+  historySyncProgress  Int?    @map("history_sync_progress")
+  historySyncError     String? @map("history_sync_error")
+
   // Dados espelhados da Graph API, exibidos na tela da caixa.
   verifiedName     String? @map("verified_name") @db.VarChar(160)
   qualityRating    String? @map("quality_rating") @db.VarChar(24)

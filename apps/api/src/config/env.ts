@@ -84,6 +84,19 @@ const envSchema = z.object({
    */
   META_APP_SECRET: z.string().optional(),
 
+  /**
+   * ID do app no Meta Developers. Usado pelo Embedded Signup (Fase 7): o SDK
+   * do Facebook no navegador precisa dele, e a troca do `code` pelo token do
+   * cliente também. Não é segredo — aparece no JavaScript da página.
+   */
+  META_APP_ID: z.string().optional(),
+
+  /**
+   * ID da configuração do Embedded Signup, criada em Facebook Login for
+   * Business → Configurações. Sem ela o botão de coexistência fica bloqueado.
+   */
+  META_EMBEDDED_SIGNUP_CONFIG_ID: z.string().optional(),
+
   /** Token combinado com a Meta na verificação inicial da URL do webhook. */
   META_WEBHOOK_VERIFY_TOKEN: z.string().optional(),
 

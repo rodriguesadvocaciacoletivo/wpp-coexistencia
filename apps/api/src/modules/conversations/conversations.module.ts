@@ -4,6 +4,7 @@ import { MediaController } from './media.controller';
 import { ConversationsService } from './conversations.service';
 import { MessageIngestionService } from './message-ingestion.service';
 import { MessageSendingService } from './message-sending.service';
+import { CoexistenceIngestionService } from './coexistence-ingestion.service';
 
 @Module({
   controllers: [ConversationsController, MediaController],
@@ -11,7 +12,13 @@ import { MessageSendingService } from './message-sending.service';
     ConversationsService,
     MessageIngestionService,
     MessageSendingService,
+    CoexistenceIngestionService,
   ],
-  exports: [ConversationsService, MessageIngestionService, MessageSendingService],
+  exports: [
+    ConversationsService,
+    MessageIngestionService,
+    MessageSendingService,
+    CoexistenceIngestionService,
+  ],
 })
 export class ConversationsModule {}

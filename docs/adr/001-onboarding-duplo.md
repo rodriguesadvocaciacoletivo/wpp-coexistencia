@@ -37,7 +37,7 @@ Tudo que vem depois da conexão — conversas, mensagens, templates, etiquetas, 
 | Entrada de dados | Formulário do wizard | Popup do Embedded Signup (session logging obrigatório) |
 | Obtenção do token | System User Token colado pelo cliente | `code` do ES trocado por business token escopado ao cliente |
 | Registro do número | `POST /{phone_number_id}/register` com PIN | Não se aplica — número já registrado |
-| Campos de webhook | `messages`, `statuses`, `message_template_status_update` | + `history`, `smb_app_state_sync`, `message_echoes` |
+| Campos de webhook | `messages`, `statuses`, `message_template_status_update` | + `history`, `smb_app_state_sync`, `message_echoes` (payload: `smb_message_echoes`), `account_update` |
 | Job pós-conexão | Sync de templates | Sync de templates + histórico e contatos, **prazo de 24h** |
 | Teto de throughput | Escalonável conforme tier da Meta | **Fixo em 20 msg/s** |
 | Grupos | Suportados | Não suportados |

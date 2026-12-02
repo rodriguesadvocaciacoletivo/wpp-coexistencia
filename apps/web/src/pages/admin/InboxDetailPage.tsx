@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import {
   CATEGORY_LABELS,
+  COEXISTENCE_SYNC_STATUS_LABELS,
+  type CoexistenceSyncStatus,
   TEMPLATE_CATEGORIES,
   TEMPLATE_STATUS_LABELS,
   ONBOARDING_TYPE_LABELS,
@@ -225,6 +227,10 @@ export function InboxDetailPage() {
               <WebhookOverrideToggle inbox={inbox} />
             </Card>
 
+            {inbox.onboardingType === 'coexistence' && (
+              <CoexistenceCard inbox={inbox} onChanged={invalidate} />
+            )}
+
             <Card title="Identificadores">
               <dl className="flex flex-col gap-3 text-sm">
                 <Row label="ID do número">
@@ -318,6 +324,113 @@ export function InboxDetailPage() {
       )}
     </>
   );
+}
+
+/**
+ * Andamento da sincronização inicial da coexistência.
+ *
+ * A Meta só aceita um pedido de contatos e um de histórico, e só nas 24h
+ * seguintes ao onboarding. Esta tela existe para ninguém descobrir isso tarde
+ * demais: mostra o prazo e oferece repetir o que falhou enquanto ainda dá.
+ */
+function CoexistenceCard({
+  inbox,
+  onChanged,
+}: {
+  inbox: InboxDetailDto;
+  onChanged: () => void;
+}) {
+  const retry = useMutation({
+    mutationFn: () =>
+      apiRequest<InboxDetailDto>(`/inboxes/${inbox.id}/coexistence-sync`, {
+        method: 'POST',
+      }),
+    onSuccess: () => {
+      toast.success('Pedido de sincronização reenviado à Meta.');
+      onChanged();
+    },
+    onError: (error: unknown) => toast.error(describeError(error)),
+  });
+
+  const deadline = inbox.coexistenceSyncDeadline ? new Date(inbox.coexistenceSyncDeadline) : null;
+  const withinWindow = deadline ? deadline.getTime() > Date.now() : false;
+  const somethingFailed =
+    inbox.contactsSyncStatus === 'failed' ||
+    inbox.historySyncStatus === 'failed' ||
+    !inbox.contactsSyncStatus ||
+    !inbox.historySyncStatus;
+  const progress = inbox.historySyncProgress ?? 0;
+
+  return (
+    <Card
+      title="Coexistência"
+      description="O número segue ativo no app WhatsApp Business do celular."
+    >
+      <dl className="flex flex-col gap-3 text-sm">
+        <Row label="Conectada em">{formatDate(inbox.coexistenceOnboardedAt)}</Row>
+        <Row label="Contatos da agenda">
+          {syncLabel(inbox.contactsSyncStatus)}
+        </Row>
+        <Row label="Histórico">{syncLabel(inbox.historySyncStatus)}</Row>
+      </dl>
+
+      {(inbox.historySyncStatus === 'in_progress' ||
+        inbox.historySyncStatus === 'completed') && (
+        <div className="mt-3">
+          <div
+            className="h-2 overflow-hidden rounded-full bg-surface-800"
+            role="progressbar"
+            aria-valuenow={progress}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Progresso do histórico"
+          >
+            <div
+              className="h-full rounded-full bg-success-500 transition-all"
+              style={{ width: `${Math.min(100, progress)}%` }}
+            />
+          </div>
+          <p className="mt-1 text-xs text-content-400">
+            {progress}% do histórico recebido
+            {inbox.coexistenceSyncedAt
+              ? ` · concluído em ${formatDate(inbox.coexistenceSyncedAt)}`
+              : ''}
+          </p>
+        </div>
+      )}
+
+      {inbox.historySyncError && (
+        <p className="mt-3 rounded-lg border border-warning-400/30 bg-warning-400/10 p-2.5 text-xs text-warning-400">
+          {inbox.historySyncError}
+        </p>
+      )}
+
+      {somethingFailed && withinWindow && (
+        <Button
+          variant="secondary"
+          className="mt-4 w-full"
+          loading={retry.isPending}
+          onClick={() => retry.mutate()}
+        >
+          <RefreshCw className="size-4" aria-hidden />
+          Pedir sincronização de novo
+        </Button>
+      )}
+
+      {deadline && (
+        <p className="mt-3 text-xs text-content-400">
+          {withinWindow
+            ? `A Meta aceita pedir a sincronização até ${formatDate(inbox.coexistenceSyncDeadline)}.`
+            : 'O prazo de 24h para sincronizar contatos e histórico já passou.'}{' '}
+          O app precisa ser aberto no celular pelo menos a cada 14 dias.
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function syncLabel(status: CoexistenceSyncStatus | null): string {
+  return status ? COEXISTENCE_SYNC_STATUS_LABELS[status] : 'Não pedido';
 }
 
 /**

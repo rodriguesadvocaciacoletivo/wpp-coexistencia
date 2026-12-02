@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import type {
+  EmbeddedSignupConfigDto,
   InboxDetailDto,
   InboxDto,
   InboxValidationDto,
@@ -27,6 +28,7 @@ import { TemplatesService } from '../templates/templates.service';
 import { CreateTemplateDto } from '../templates/dto/templates.dto';
 import {
   CreateInboxDto,
+  EmbeddedSignupInboxDto,
   SetInboxMembersDto,
   UpdateInboxDto,
   ValidateInboxDto,
@@ -46,9 +48,46 @@ export class InboxesController {
     return this.inboxes.list();
   }
 
+  // Rotas fixas antes de `:id`: o Nest casa na ordem de declaração, e
+  // `embedded-signup` cairia no ParseUUIDPipe de `:id` com erro 400.
+
+  /** App ID e Configuration ID para o popup da Meta. Sem segredos. */
+  @AdminOnly()
+  @Get('embedded-signup/config')
+  embeddedSignupConfig(): EmbeddedSignupConfigDto {
+    return this.inboxes.getEmbeddedSignupConfig();
+  }
+
+  /** Conclui o Embedded Signup: troca o `code` e cria a caixa. */
+  @AdminOnly()
+  @Post('embedded-signup')
+  @HttpCode(HttpStatus.CREATED)
+  createFromEmbeddedSignup(
+    @Body() dto: EmbeddedSignupInboxDto,
+    @CurrentUser('id') actorId: string,
+    @Req() request: Request,
+  ): Promise<InboxDetailDto> {
+    return this.inboxes.createFromEmbeddedSignup(dto, {
+      actorId,
+      ipAddress: clientIp(request),
+    });
+  }
+
   @Get(':id')
   findOne(@Param('id', ParseUUIDPipe) id: string): Promise<InboxDetailDto> {
     return this.inboxes.findOne(id);
+  }
+
+  /** Repete o pedido de contatos/histórico que falhou, dentro das 24h. */
+  @AdminOnly()
+  @Post(':id/coexistence-sync')
+  @HttpCode(HttpStatus.OK)
+  retryCoexistenceSync(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') actorId: string,
+    @Req() request: Request,
+  ): Promise<InboxDetailDto> {
+    return this.inboxes.retryCoexistenceSync(id, { actorId, ipAddress: clientIp(request) });
   }
 
   /**

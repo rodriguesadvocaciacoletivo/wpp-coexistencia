@@ -15,7 +15,7 @@ Contexto de negócio e requisitos de alto nível — **ler antes de qualquer com
 - `docs/adr/001-onboarding-duplo.md` — caixa de entrada com dois modos: `manual` e `coexistence`.
 - `docs/03-lacunas-fase-1.md` — o que o briefing não define, o que foi assumido e o que ficou pendente.
 
-**Estado:** Fase 1 implementada (ver `README.md`). Stack: NestJS + Prisma + PostgreSQL, React + Vite +
+**Estado:** Fases 1 a 7 implementadas (ver `README.md`). Stack: NestJS + Prisma + PostgreSQL, React + Vite +
 Tailwind, monorepo pnpm com `packages/shared`.
 
 **Idioma:** toda documentação, especificação e interface em **pt-BR**.

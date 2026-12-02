@@ -13,7 +13,7 @@ A especificação detalhada será fornecida pelo usuário **fase a fase**.
 Plataforma web de atendimento multiagente via WhatsApp, inspirada no Chatwoot, operando exclusivamente sobre a
 **WhatsApp Cloud API oficial da Meta**, sem intermediação de BSPs (360dialog, Twilio, Gupshup). O sistema será
 registrado junto à Meta como **Tech Provider**, com suporte futuro a **coexistência** — o mesmo número operando
-simultaneamente no app WhatsApp Business e na Cloud API via `message_echoes` / `smb_app_state_sync`.
+simultaneamente no app WhatsApp Business e na Cloud API via `smb_message_echoes` / `smb_app_state_sync`.
 
 ### 1.1 Objetivos
 
@@ -28,7 +28,7 @@ simultaneamente no app WhatsApp Business e na Cloud API via `message_echoes` / `
 |---|---|---|
 | P1 | Business Verification aprovada no Meta Business Manager | Pré-requisito para App Review |
 | P2 | Advanced Access em `whatsapp_business_messaging` e `whatsapp_business_management` via App Review | Necessário para operar WABAs de terceiros como Tech Provider |
-| P3 | Aprovação como Tech Provider | Libera os campos `message_echoes` e `smb_app_state_sync` |
+| P3 | Aprovação como Tech Provider | Libera os campos `smb_message_echoes` e `smb_app_state_sync` |
 | P4 | System User Token com escopos corretos por WABA conectada | Necessário para envio e sync de templates |
 | P5 | Servidor com HTTPS válido e endpoint público estável | Exigência da Meta para webhooks |
 
@@ -251,7 +251,7 @@ Regras estruturais:
 
 ### 4.7 Coexistência (Fase 7 — pós Tech Provider)
 
-- Assinatura dos campos `message_echoes`, `smb_app_state_sync` e `history` nas WABAs.
+- Assinatura dos campos `smb_message_echoes`, `smb_app_state_sync` e `history` nas WABAs.
 - Mensagens enviadas pelo app WhatsApp Business aparecem na plataforma como saída (echo), identificadas visualmente
   ("enviada pelo celular").
 - Echos não disparam reabertura de janela nem duplicam envios; idempotência por `wa_message_id`.
@@ -359,7 +359,7 @@ webhook < 200ms sob carga.
 
 ### Fase 7 — Tech Provider e coexistência
 
-**Entrega:** assinatura de `message_echoes`, `smb_app_state_sync` e `history`, ingestão de echos com identificação
+**Entrega:** assinatura de `smb_message_echoes`, `smb_app_state_sync` e `history`, ingestão de echos com identificação
 visual, sync de estado inicial, tratamento de conflitos.
 **Aceite:** mensagem enviada pelo app oficial aparece na plataforma como saída "enviada pelo celular", sem duplicar;
 respostas pelo app e pela plataforma convivem na mesma conversa em ordem correta.

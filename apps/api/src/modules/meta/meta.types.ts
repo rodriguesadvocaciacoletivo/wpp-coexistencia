@@ -11,7 +11,23 @@ export interface GraphPhoneNumber {
   platform_type?: string;
   throughput?: { level?: string };
   messaging_limit_tier?: string;
+  /**
+   * `true` quando o número segue ativo no app WhatsApp Business do celular —
+   * é a confirmação, do lado da Meta, de que o número está em coexistência.
+   */
+  is_on_biz_app?: boolean;
 }
+
+/** Resposta da troca do `code` do Embedded Signup pelo token do cliente. */
+export interface GraphAccessToken {
+  access_token: string;
+  token_type?: string;
+  /** Ausente quando o token não expira — o caso do token de integração. */
+  expires_in?: number;
+}
+
+/** O que a coexistência permite sincronizar, uma única vez, após o onboarding. */
+export type SmbAppDataSyncType = 'smb_app_state_sync' | 'history';
 
 export interface GraphWaba {
   id: string;

@@ -214,7 +214,8 @@ export class MessageIngestionService {
   // Apoio
   // ---------------------------------------------------------------------------
 
-  private async upsertContact(
+  /** Compartilhado com a ingestão de coexistência. */
+  async upsertContact(
     waId: string,
     profileName: string | null,
   ): Promise<Contact> {
@@ -226,7 +227,8 @@ export class MessageIngestionService {
     });
   }
 
-  private async upsertConversation(
+  /** Compartilhado com a ingestão de coexistência. */
+  async upsertConversation(
     inbox: Inbox,
     contact: Contact,
   ): Promise<Conversation> {
@@ -252,8 +254,10 @@ export class MessageIngestionService {
    * Precisa acontecer agora: a URL que a Meta devolve expira em minutos. Se
    * falhar, a mensagem permanece na conversa sem o anexo — perder o texto
    * junto seria pior do que perder o arquivo.
+   *
+   * Compartilhado com a ingestão de coexistência.
    */
-  private async downloadAttachment(
+  async downloadAttachment(
     inbox: Inbox,
     messageId: string,
     message: WebhookMessage,
@@ -302,7 +306,7 @@ export class MessageIngestionService {
 // Funções puras
 // -----------------------------------------------------------------------------
 
-function mapMessageType(type: string | undefined): MessageType {
+export function mapMessageType(type: string | undefined): MessageType {
   switch (type) {
     case 'text':
       return 'text';
@@ -331,7 +335,7 @@ function mapMessageType(type: string | undefined): MessageType {
   }
 }
 
-function mediaObjectOf(
+export function mediaObjectOf(
   message: WebhookMessage,
   type: MessageType,
 ): WebhookMediaObject | undefined {
@@ -351,7 +355,7 @@ function mediaObjectOf(
   }
 }
 
-function describeMessage(
+export function describeMessage(
   message: WebhookMessage,
   type: MessageType,
 ): { content: string | null; payload: Record<string, unknown> | null } {
@@ -394,7 +398,7 @@ function describeMessage(
   }
 }
 
-function previewOf(content: string | null, type: MessageType): string {
+export function previewOf(content: string | null, type: MessageType): string {
   if (content && content.trim().length > 0) {
     return content.slice(0, 280);
   }
@@ -445,7 +449,7 @@ function statusRank(status: MessageStatus): number {
   return ranks[status];
 }
 
-function timestampToDate(timestamp: string | undefined): Date {
+export function timestampToDate(timestamp: string | undefined): Date {
   const seconds = Number(timestamp);
   return Number.isFinite(seconds) && seconds > 0
     ? new Date(seconds * 1000)

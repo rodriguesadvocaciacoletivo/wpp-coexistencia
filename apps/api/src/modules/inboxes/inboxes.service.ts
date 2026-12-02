@@ -7,10 +7,13 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, type Inbox } from '@prisma/client';
-import type {
-  InboxDetailDto,
-  InboxDto,
-  InboxValidationDto,
+import {
+  COEXISTENCE_SYNC_WINDOW_HOURS,
+  type CoexistenceSyncStatus,
+  type EmbeddedSignupConfigDto,
+  type InboxDetailDto,
+  type InboxDto,
+  type InboxValidationDto,
 } from '@coexistente/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
@@ -18,11 +21,15 @@ import { AuditService } from '../../common/audit/audit.service';
 import { toUserDto } from '../../common/mappers/user.mapper';
 import { MetaGraphService } from '../meta/meta-graph.service';
 import { MetaApiError, describeMetaError, toHttpException } from '../meta/meta.errors';
-import { resolveThroughputMps } from '../meta/meta.types';
+import { resolveThroughputMps, type GraphPhoneNumber } from '../meta/meta.types';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { describeDisconnection } from '../conversations/coexistence.mapping';
+import type { WebhookValue } from '../webhooks/webhook.types';
 import type { ActorContext } from '../users/users.service';
 import { TemplatesService } from '../templates/templates.service';
 import type {
   CreateInboxDto,
+  EmbeddedSignupInboxDto,
   SetInboxMembersDto,
   UpdateInboxDto,
   ValidateInboxDto,
@@ -46,6 +53,7 @@ export class InboxesService {
     private readonly templates: TemplatesService,
     private readonly audit: AuditService,
     private readonly config: ConfigService,
+    private readonly realtime: RealtimeGateway,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -124,6 +132,7 @@ export class InboxesService {
           qualityRating: phoneNumber.quality_rating ?? null,
           codeVerificationStatus: phoneNumber.code_verification_status ?? null,
           platformType: phoneNumber.platform_type ?? null,
+          isOnBizApp: phoneNumber.is_on_biz_app ?? null,
         },
         waba: {
           name: waba.name ?? null,
@@ -223,6 +232,334 @@ export class InboxesService {
     });
 
     return this.findOne(inbox.id);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Embedded Signup e coexistência (Fase 7)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * O que a interface precisa para abrir o popup da Meta.
+   *
+   * App ID e Configuration ID não são segredo — vão para o JavaScript da
+   * página de qualquer jeito. O App Secret nunca sai daqui; só se informa se
+   * ele existe, porque sem ele a troca do `code` falha no final do fluxo.
+   */
+  getEmbeddedSignupConfig(): EmbeddedSignupConfigDto {
+    const appId = this.config.get<string>('META_APP_ID')?.trim() || null;
+    const configId = this.config.get<string>('META_EMBEDDED_SIGNUP_CONFIG_ID')?.trim() || null;
+    const hasSecret = Boolean(this.config.get<string>('META_APP_SECRET')?.trim());
+
+    const missing = [
+      ...(appId ? [] : ['META_APP_ID']),
+      ...(hasSecret ? [] : ['META_APP_SECRET']),
+      ...(configId ? [] : ['META_EMBEDDED_SIGNUP_CONFIG_ID']),
+    ];
+
+    return {
+      available: missing.length === 0,
+      appId,
+      configId,
+      graphVersion: this.meta.apiVersion,
+      missing,
+    };
+  }
+
+  /**
+   * Cria a caixa a partir do Embedded Signup.
+   *
+   * O caminho principal é a coexistência: o número segue no app do celular e
+   * a Meta confirma com `is_on_biz_app`. Um número que já está na Cloud API
+   * também pode vir por aqui (evento FINISH comum) e vira uma caixa `manual`
+   * com token de negócio. Número novo, que ainda precisaria de registro com
+   * PIN, fica fora — o wizard manual já cobre esse caso.
+   */
+  async createFromEmbeddedSignup(
+    input: EmbeddedSignupInboxDto,
+    actor: ActorContext,
+  ): Promise<InboxDetailDto> {
+    const config = this.getEmbeddedSignupConfig();
+    const appSecret = this.config.get<string>('META_APP_SECRET')?.trim();
+
+    if (!config.available || !config.appId || !appSecret) {
+      throw new BadRequestException(
+        `O Embedded Signup não está configurado nesta instalação. Defina: ${config.missing.join(', ')}.`,
+      );
+    }
+
+    let token: string;
+
+    try {
+      token = (await this.meta.exchangeCodeForToken(input.code, config.appId, appSecret))
+        .access_token;
+    } catch (error) {
+      if (error instanceof MetaApiError) {
+        throw new BadRequestException(
+          `A Meta recusou o código de autorização (${describeMetaError(error)}). O código vale só 5 minutos — refaça a conexão.`,
+        );
+      }
+
+      throw error;
+    }
+
+    const phoneNumber = await this.pickSignupPhoneNumber(input, token);
+    const waba = await this.meta.getWaba(input.wabaId, token);
+
+    // O evento do popup diz que o fluxo foi o de coexistência; a Graph API diz
+    // se o número de fato segue no app. Qualquer um dos dois basta — a Meta
+    // pode levar alguns minutos para refletir `is_on_biz_app` logo após o FINISH.
+    const isCoexistence = input.isCoexistence || phoneNumber.is_on_biz_app === true;
+
+    if (!isCoexistence && phoneNumber.platform_type !== 'CLOUD_API') {
+      throw new BadRequestException(
+        'Este número ainda não está registrado na Cloud API. Para mantê-lo no celular, escolha a opção do WhatsApp Business app no popup da Meta; para um número novo, use a conexão manual.',
+      );
+    }
+
+    const existing = await this.prisma.inbox.findUnique({
+      where: { phoneNumberId: phoneNumber.id },
+    });
+
+    if (existing && !existing.deletedAt) {
+      throw new ConflictException('Este número já está conectado a outra caixa de entrada.');
+    }
+
+    const now = new Date();
+
+    const data = {
+      name: input.name,
+      phoneNumber: phoneNumber.display_phone_number ?? phoneNumber.id,
+      phoneNumberId: phoneNumber.id,
+      wabaId: input.wabaId,
+      tokenEncrypted: this.crypto.encrypt(token),
+      tokenType: 'business' as const,
+      onboardingType: isCoexistence ? ('coexistence' as const) : ('manual' as const),
+      connectionStatus: 'connected' as const,
+      connectionError: null,
+      lastValidatedAt: now,
+      throughputLimitMps: resolveThroughputMps(phoneNumber, isCoexistence),
+      verifiedName: phoneNumber.verified_name ?? null,
+      qualityRating: phoneNumber.quality_rating ?? null,
+      messagingTier: phoneNumber.messaging_limit_tier ?? null,
+      wabaName: waba.name ?? null,
+      wabaReviewStatus: waba.account_review_status ?? null,
+      coexistenceOnboardedAt: isCoexistence ? now : null,
+      coexistenceSyncedAt: null,
+      contactsSyncStatus: null,
+      contactsSyncRequestId: null,
+      historySyncStatus: null,
+      historySyncRequestId: null,
+      historySyncProgress: null,
+      historySyncError: null,
+      deletedAt: null,
+    };
+
+    const inbox = existing
+      ? await this.prisma.inbox.update({ where: { id: existing.id }, data })
+      : await this.prisma.inbox.create({ data });
+
+    if (input.memberIds?.length) {
+      await this.replaceMembers(inbox.id, input.memberIds);
+    }
+
+    // Assinar antes de pedir a sincronização: os dados do histórico e da
+    // agenda chegam por webhook, e sem a assinatura eles se perdem — e o
+    // pedido só pode ser feito uma vez.
+    await this.subscribeWebhooks(inbox.id, input.wabaId, token, input.registerWebhook ?? false);
+
+    if (isCoexistence) {
+      await this.requestInitialSync(inbox.id, phoneNumber.id, token);
+    }
+
+    await this.syncTemplatesQuietly(inbox.id);
+
+    await this.audit.record({
+      userId: actor.actorId,
+      action: 'inbox.created',
+      entity: 'inbox',
+      entityId: inbox.id,
+      metadata: {
+        name: inbox.name,
+        phoneNumberId: inbox.phoneNumberId,
+        wabaId: inbox.wabaId,
+        onboardingType: inbox.onboardingType,
+        via: 'embedded_signup',
+        businessId: input.businessId ?? null,
+      },
+      ipAddress: actor.ipAddress,
+    });
+
+    return this.findOne(inbox.id);
+  }
+
+  /**
+   * Pede de novo a sincronização que falhou, enquanto a janela de 24h vale.
+   *
+   * Só repete o que não foi aceito pela Meta: um pedido aceito não pode ser
+   * refeito — a Meta permite um único por onboarding.
+   */
+  async retryCoexistenceSync(id: string, actor: ActorContext): Promise<InboxDetailDto> {
+    const inbox = await this.requireInbox(id);
+
+    if (inbox.onboardingType !== 'coexistence' || !inbox.coexistenceOnboardedAt) {
+      throw new BadRequestException('Esta caixa não está em coexistência.');
+    }
+
+    const deadline = syncDeadline(inbox.coexistenceOnboardedAt);
+
+    if (Date.now() > deadline.getTime()) {
+      throw new BadRequestException(
+        'O prazo de 24h da Meta para sincronizar contatos e histórico já passou. Para tentar de novo, o cliente precisa desconectar a plataforma no app e refazer a coexistência.',
+      );
+    }
+
+    await this.requestInitialSync(
+      inbox.id,
+      inbox.phoneNumberId,
+      this.crypto.decrypt(inbox.tokenEncrypted),
+    );
+
+    await this.audit.record({
+      userId: actor.actorId,
+      action: 'inbox.coexistence_sync_retried',
+      entity: 'inbox',
+      entityId: id,
+      ipAddress: actor.ipAddress,
+    });
+
+    return this.findOne(id);
+  }
+
+  /**
+   * Trata `account_update`. O que importa aqui é a Meta avisar que tirou o
+   * acesso — em coexistência isso acontece sozinho, por exemplo quando o app
+   * do celular fica duas semanas sem ser aberto.
+   */
+  async applyAccountUpdate(value: WebhookValue, entryId: string | null): Promise<void> {
+    const event = value.event ?? '';
+    const wabaIds = [value.waba_info?.waba_id, entryId].filter(
+      (candidate): candidate is string => Boolean(candidate),
+    );
+
+    if (wabaIds.length === 0) {
+      return;
+    }
+
+    const inboxes = await this.prisma.inbox.findMany({
+      where: { wabaId: { in: wabaIds }, deletedAt: null },
+    });
+
+    if (inboxes.length === 0) {
+      return;
+    }
+
+    if (event === 'PARTNER_REMOVED' || event === 'ACCOUNT_OFFBOARDED') {
+      const reason = describeDisconnection(value.disconnection_info?.reason);
+
+      for (const inbox of inboxes) {
+        await this.markAsFailed(inbox.id, reason);
+        this.realtime.emitInboxConnectionChanged(inbox.id);
+      }
+
+      return;
+    }
+
+    if (event === 'ACCOUNT_RECONNECTED') {
+      for (const inbox of inboxes) {
+        await this.revalidate(inbox.id);
+        this.realtime.emitInboxConnectionChanged(inbox.id);
+      }
+
+      return;
+    }
+
+    this.logger.log(`account_update "${event}" recebido para a WABA ${wabaIds[0]}.`);
+  }
+
+  /**
+   * Qual número da WABA o cliente conectou.
+   *
+   * O evento de coexistência às vezes traz só a WABA. Com um número só, não há
+   * dúvida; com vários, escolher o primeiro conectaria o número errado em
+   * silêncio — melhor recusar e explicar.
+   */
+  private async pickSignupPhoneNumber(
+    input: EmbeddedSignupInboxDto,
+    token: string,
+  ): Promise<GraphPhoneNumber> {
+    const numbers = await this.meta.listPhoneNumbers(input.wabaId, token);
+
+    if (numbers.length === 0) {
+      throw new BadRequestException(
+        'A conta do WhatsApp Business conectada não tem nenhum número. Refaça a conexão escolhendo o número no popup da Meta.',
+      );
+    }
+
+    const picked = input.phoneNumberId
+      ? numbers.find((number) => number.id === input.phoneNumberId)
+      : numbers.length === 1
+        ? numbers[0]
+        : undefined;
+
+    if (!picked) {
+      throw new BadRequestException(
+        input.phoneNumberId
+          ? 'O número informado pela Meta não pertence à conta conectada.'
+          : 'A conta conectada tem mais de um número e a Meta não informou qual foi escolhido. Conecte pela opção manual informando o ID do número.',
+      );
+    }
+
+    // A listagem pode vir sem alguns campos; a leitura direta é a completa.
+    return this.meta.getPhoneNumber(picked.id, token);
+  }
+
+  /**
+   * Pede contatos e histórico à Meta. Cada pedido é independente: a falha de
+   * um não impede o outro, e o que foi aceito não é pedido de novo.
+   */
+  private async requestInitialSync(
+    inboxId: string,
+    phoneNumberId: string,
+    token: string,
+  ): Promise<void> {
+    const inbox = await this.prisma.inbox.findUniqueOrThrow({ where: { id: inboxId } });
+    const changes: Prisma.InboxUpdateInput = {};
+
+    if (!inbox.contactsSyncRequestId) {
+      try {
+        const response = await this.meta.requestSmbAppData(
+          phoneNumberId,
+          token,
+          'smb_app_state_sync',
+        );
+        changes.contactsSyncStatus = 'requested' satisfies CoexistenceSyncStatus;
+        changes.contactsSyncRequestId = response.request_id ?? 'aceito';
+      } catch (error) {
+        changes.contactsSyncStatus = 'failed' satisfies CoexistenceSyncStatus;
+        this.logger.warn(
+          `Caixa ${inboxId}: pedido de sincronização de contatos falhou — ${describeUnknown(error)}`,
+        );
+      }
+    }
+
+    if (!inbox.historySyncRequestId) {
+      try {
+        const response = await this.meta.requestSmbAppData(phoneNumberId, token, 'history');
+        changes.historySyncStatus = 'requested' satisfies CoexistenceSyncStatus;
+        changes.historySyncRequestId = response.request_id ?? 'aceito';
+        changes.historySyncError = null;
+      } catch (error) {
+        changes.historySyncStatus = 'failed' satisfies CoexistenceSyncStatus;
+        changes.historySyncError = describeUnknown(error).slice(0, 500);
+        this.logger.warn(
+          `Caixa ${inboxId}: pedido de sincronização do histórico falhou — ${describeUnknown(error)}`,
+        );
+      }
+    }
+
+    if (Object.keys(changes).length > 0) {
+      await this.prisma.inbox.update({ where: { id: inboxId }, data: changes });
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -561,8 +898,30 @@ export class InboxesService {
       templateCount: inbox._count?.templates ?? 0,
       memberCount: inbox._count?.members ?? 0,
       createdAt: inbox.createdAt.toISOString(),
+      tokenType: inbox.tokenType,
+      coexistenceOnboardedAt: inbox.coexistenceOnboardedAt?.toISOString() ?? null,
+      coexistenceSyncDeadline: inbox.coexistenceOnboardedAt
+        ? syncDeadline(inbox.coexistenceOnboardedAt).toISOString()
+        : null,
+      coexistenceSyncedAt: inbox.coexistenceSyncedAt?.toISOString() ?? null,
+      contactsSyncStatus: inbox.contactsSyncStatus as CoexistenceSyncStatus | null,
+      historySyncStatus: inbox.historySyncStatus as CoexistenceSyncStatus | null,
+      historySyncProgress: inbox.historySyncProgress,
+      historySyncError: inbox.historySyncError,
       // tokenEncrypted nunca entra aqui — este mapeamento é a garantia de que
       // o token não vaza por nenhuma rota.
     };
   }
+}
+
+function syncDeadline(onboardedAt: Date): Date {
+  return new Date(onboardedAt.getTime() + COEXISTENCE_SYNC_WINDOW_HOURS * 3_600_000);
+}
+
+function describeUnknown(error: unknown): string {
+  if (error instanceof MetaApiError) {
+    return describeMetaError(error);
+  }
+
+  return error instanceof Error ? error.message : String(error);
 }

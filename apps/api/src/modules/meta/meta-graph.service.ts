@@ -2,12 +2,17 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { MetaApiError, type GraphApiErrorBody } from './meta.errors';
 import type {
+  GraphAccessToken,
   GraphPaged,
   GraphPhoneNumber,
   GraphSubscribedApp,
   GraphTemplate,
   GraphWaba,
+  SmbAppDataSyncType,
 } from './meta.types';
+
+const PHONE_NUMBER_FIELDS =
+  'id,display_phone_number,verified_name,quality_rating,code_verification_status,platform_type,throughput,messaging_limit_tier,is_on_biz_app';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 /** Mídia pode chegar a 100 MB (documentos), então o prazo é maior. */
@@ -38,14 +43,9 @@ export class MetaGraphService {
 
   /** Dados do número: nome de exibição, verificação, qualidade e throughput. */
   getPhoneNumber(phoneNumberId: string, token: string): Promise<GraphPhoneNumber> {
-    return this.request<GraphPhoneNumber>(
-      `/${phoneNumberId}`,
-      token,
-      {
-        fields:
-          'id,display_phone_number,verified_name,quality_rating,code_verification_status,platform_type,throughput,messaging_limit_tier',
-      },
-    );
+    return this.request<GraphPhoneNumber>(`/${phoneNumberId}`, token, {
+      fields: PHONE_NUMBER_FIELDS,
+    });
   }
 
   /** Dados da conta do WhatsApp Business. */
@@ -61,13 +61,53 @@ export class MetaGraphService {
       `/${wabaId}/phone_numbers`,
       token,
       {
-        fields:
-          'id,display_phone_number,verified_name,quality_rating,code_verification_status,platform_type,throughput',
+        fields: PHONE_NUMBER_FIELDS,
         limit: '100',
       },
     );
 
     return response.data ?? [];
+  }
+
+  // ---------------------------------------------------------------------------
+  // Embedded Signup e coexistência (Fase 7)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Troca o `code` devolvido pelo Embedded Signup pelo token do cliente.
+   *
+   * Sempre do servidor: a chamada leva o App Secret. O `code` vale 5 minutos,
+   * então a interface precisa mandá-lo assim que o popup fecha.
+   */
+  exchangeCodeForToken(
+    code: string,
+    appId: string,
+    appSecret: string,
+  ): Promise<GraphAccessToken> {
+    return this.request<GraphAccessToken>('/oauth/access_token', null, {
+      client_id: appId,
+      client_secret: appSecret,
+      code,
+    });
+  }
+
+  /**
+   * Pede à Meta a sincronização inicial de um número em coexistência.
+   *
+   * `smb_app_state_sync` traz os contatos da agenda do app; `history`, as
+   * conversas dos últimos meses. Cada uma só pode ser pedida **uma vez** e
+   * dentro de 24h do onboarding. A resposta só confirma que o pedido foi
+   * aceito — os dados chegam depois, pelos webhooks de mesmo nome.
+   */
+  requestSmbAppData(
+    phoneNumberId: string,
+    token: string,
+    syncType: SmbAppDataSyncType,
+  ): Promise<{ messaging_product?: string; request_id?: string }> {
+    return this.request(`/${phoneNumberId}/smb_app_data`, token, undefined, {
+      method: 'POST',
+      body: { messaging_product: 'whatsapp', sync_type: syncType },
+    });
   }
 
   /**
@@ -315,9 +355,10 @@ export class MetaGraphService {
     }
   }
 
+  /** `token` nulo só na troca do `code`, que se autentica pelo App Secret. */
   private async request<T>(
     path: string,
-    token: string,
+    token: string | null,
     query?: Record<string, string>,
     options: { method?: string; body?: unknown } = {},
   ): Promise<T> {
@@ -334,7 +375,7 @@ export class MetaGraphService {
       const response = await fetch(url, {
         method: options.method ?? 'GET',
         headers: {
-          Authorization: `Bearer ${token}`,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...(options.body ? { 'Content-Type': 'application/json' } : {}),
         },
         body: options.body ? JSON.stringify(options.body) : undefined,

@@ -4,7 +4,7 @@ Plataforma de atendimento multiagente via **WhatsApp Cloud API oficial da Meta**
 **coexistência** (mesmo número operando no app WhatsApp Business e na Cloud API).
 
 > **Fases entregues:** 1 (fundação), 2 (conexão Cloud API), 3 (conversas), 4 (templates e janela de 24h),
-> 5 (etiquetas) e 6 (fila de webhooks e observabilidade).
+> 5 (etiquetas), 6 (fila de webhooks e observabilidade) e 7 (coexistência via Embedded Signup).
 > Contexto e escopo completos em [`docs/`](docs/).
 
 ---
@@ -239,6 +239,52 @@ processo contínuo para hospedar um consumidor.
 - Dead letter inspecionável, com erro e payload cru, e reprocessamento individual ou em lote.
 - Logs estruturados em JSON para os eventos da fila — o painel da Vercel é busca por texto, e frase em
   português não se consulta.
+
+## O que a Fase 7 entrega
+
+**Conexão por Embedded Signup**
+- Opção "Coexistência" na criação da caixa, liberada quando `META_APP_ID`, `META_APP_SECRET` e
+  `META_EMBEDDED_SIGNUP_CONFIG_ID` estão configurados. Sem eles, a tela diz exatamente o que falta.
+- Popup oficial da Meta (`featureType: whatsapp_business_app_onboarding`). Nome e agentes são definidos
+  antes do popup, porque o `code` da Meta vale 5 minutos e a caixa é criada no instante em que ele volta.
+- A API troca o `code` pelo token do cliente (`token_type = business`), descobre o número quando o evento
+  só traz a WABA, confere `is_on_biz_app` e **não** registra o número — ele já está registrado no app.
+- Throughput fixo de 20 msg/s, como a Meta impõe à coexistência.
+
+**Sincronização inicial (prazo de 24h da Meta)**
+- Logo após assinar os webhooks, a API pede contatos (`smb_app_state_sync`) e histórico (`history`).
+  Cada pedido só pode ser feito uma vez; o que a Meta aceitou não é pedido de novo.
+- Tela da caixa com o andamento: contatos, histórico com barra de progresso, prazo e botão para repetir
+  o que falhou enquanto as 24h valem.
+- Histórico importado em lotes, tolerando ordem trocada e reentrega. Conversas antigas nascem
+  **resolvidas** para não despejar centenas de atendimentos na fila; o contato escrever de novo reabre.
+- Mídia antiga chega como placeholder; a dos últimos 14 dias é completada quando a Meta a envia.
+- Agenda do app vira o nome de exibição do contato, sem sobrescrever o que a equipe renomeou.
+
+**No dia a dia**
+- Mensagem enviada pelo celular (`smb_message_echoes`) entra na conversa como saída, marcada "enviada
+  pelo celular". Não conta como não lida e **não** abre a janela de 24h — regra da Meta.
+- `account_update` com `PARTNER_REMOVED` marca a caixa com erro e explica o motivo (ex.: app sem ser
+  aberto por 14 dias). `ACCOUNT_RECONNECTED` revalida a conexão.
+- Chaves de deduplicação próprias para `history`, `smb_app_state_sync` e `account_update`: antes, todos
+  os lotes do histórico caíam na mesma chave e só o primeiro seria processado.
+
+**Configuração no app da Meta**
+1. Facebook Login for Business → Configurações → criar configuração do **WhatsApp Embedded Signup**
+   (v4 ou superior) → o ID vai em `META_EMBEDDED_SIGNUP_CONFIG_ID`.
+2. Em Client OAuth settings, ligar Login with the JavaScript SDK e incluir o domínio da interface em
+   *Allowed domains* e *Valid OAuth redirect URIs*.
+3. WhatsApp → Configuração → Webhooks: assinar `messages`, `message_template_status_update`,
+   `account_update`, `history`, `smb_app_state_sync` e `message_echoes` (o payload chega como
+   `smb_message_echoes`; a API aceita os dois nomes).
+4. A coexistência só é oferecida a clientes de fora depois do App Review (acesso avançado em
+   `whatsapp_business_management` e `whatsapp_business_messaging`). Antes disso, testa-se com números de
+   empresas em que você é administrador do app.
+5. Aplicar a migration `20261202120000_fase7_coexistencia` (`pnpm --filter @coexistente/api db:deploy`).
+
+**Fora do escopo desta fase:** edição e exclusão feitas no app (`edit`/`revoke`) ainda não são refletidas;
+contatos identificados só por BSUID (sem telefone) são ignorados; a lista de conversas não tem filtro
+para ver as resolvidas.
 
 ---
 

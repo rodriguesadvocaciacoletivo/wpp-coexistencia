@@ -97,6 +97,55 @@ export class UpdateInboxDto {
   registerWebhook?: boolean;
 }
 
+/**
+ * Conclusão do Embedded Signup (Fase 7).
+ *
+ * Chega da interface assim que o popup da Meta fecha. Não traz token: só o
+ * `code`, que a API troca pelo token do cliente usando o App Secret.
+ */
+export class EmbeddedSignupInboxDto {
+  @IsString()
+  @MinLength(10, { message: 'Código de autorização da Meta inválido.' })
+  @MaxLength(2000)
+  code!: string;
+
+  @Transform(trim)
+  @IsString()
+  @Matches(META_ID, { message: 'A Meta não informou a conta do WhatsApp Business.' })
+  wabaId!: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @Matches(META_ID)
+  phoneNumberId?: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @Matches(META_ID)
+  businessId?: string;
+
+  @IsBoolean()
+  isCoexistence!: boolean;
+
+  @Transform(trim)
+  @IsString()
+  @MinLength(2, { message: 'Informe um nome para a caixa de entrada.' })
+  @MaxLength(120)
+  name!: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true, message: 'Identificador de agente inválido.' })
+  memberIds?: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  registerWebhook?: boolean;
+}
+
 export class SetInboxMembersDto {
   @IsArray()
   @ArrayUnique()

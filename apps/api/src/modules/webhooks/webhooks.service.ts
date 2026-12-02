@@ -5,6 +5,8 @@ import { BackgroundService } from '../../common/background/background.service';
 import { logEvent } from '../../common/logging/structured';
 import { TemplatesService } from '../templates/templates.service';
 import { MessageIngestionService } from '../conversations/message-ingestion.service';
+import { CoexistenceIngestionService } from '../conversations/coexistence-ingestion.service';
+import { InboxesService } from '../inboxes/inboxes.service';
 import { WebhookQueueService } from './webhook-queue.service';
 import { buildEventKey, type WebhookPayload, type WebhookValue } from './webhook.types';
 
@@ -33,6 +35,8 @@ export class WebhooksService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly ingestion: MessageIngestionService,
+    private readonly coexistence: CoexistenceIngestionService,
+    private readonly inboxes: InboxesService,
     private readonly templates: TemplatesService,
     private readonly queue: WebhookQueueService,
     private readonly background: BackgroundService,
@@ -174,6 +178,30 @@ export class WebhooksService {
           value.event ?? 'PENDING',
           value.reason,
         );
+        return;
+
+      // --- Coexistência (Fase 7) ---------------------------------------------
+
+      // No painel da Meta o campo aparece como `message_echoes`; no payload,
+      // como `smb_message_echoes`. Aceitar os dois evita perder ecos se a
+      // Meta alinhar os nomes.
+      case 'smb_message_echoes':
+      case 'message_echoes':
+        await this.coexistence.ingestEchoes(value);
+        return;
+
+      case 'history':
+        await this.coexistence.importHistory(value);
+        return;
+
+      case 'smb_app_state_sync':
+        await this.coexistence.applyContactSync(value);
+        return;
+
+      case 'account_update':
+        // `entry.id` aqui pode ser o ID do parceiro; o da conta vem em
+        // `waba_info`. O serviço confere os dois.
+        await this.inboxes.applyAccountUpdate(value, wabaId);
         return;
 
       default:
