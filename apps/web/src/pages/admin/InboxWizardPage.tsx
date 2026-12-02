@@ -131,10 +131,15 @@ export function InboxWizardPage() {
                 loadingConfig={signupConfigQuery.isPending}
                 onManual={() => {
                   setMode('manual');
+                  setRegisterWebhook(false);
                   setStep('credentials');
                 }}
                 onCoexistence={() => {
                   setMode('coexistence');
+                  // Marcado por padrão: histórico e agenda chegam logo após a
+                  // conexão e só podem ser pedidos uma vez. Se forem para a URL
+                  // padrão do app (que pode ser outro sistema), se perdem.
+                  setRegisterWebhook(true);
                   setStep('signup');
                 }}
               />
@@ -536,8 +541,9 @@ function SignupStep({
               Registrar o webhook automaticamente
             </span>
             <span className="mt-1 block text-sm text-content-400">
-              Use quando esta instalação não é a URL padrão de webhook do app na Meta.
-              Substitui o destino atual dos eventos desta conta.
+              Deixe marcado quando esta instalação não é a URL padrão de webhook do
+              app na Meta — senão o histórico e as mensagens do celular vão para o
+              outro destino. Substitui o destino atual dos eventos desta conta.
             </span>
           </span>
         </label>
