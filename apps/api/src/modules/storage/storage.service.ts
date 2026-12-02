@@ -31,7 +31,17 @@ export class StorageService {
   private readonly root: string;
 
   constructor(config: ConfigService) {
-    this.root = resolve(config.get<string>('STORAGE_DIR') ?? './storage');
+    const configured = config.get<string>('STORAGE_DIR') ?? './storage';
+
+    // Na Vercel só /tmp aceita escrita: o diretório da função é somente
+    // leitura, e gravar em ./storage falhava com EROFS — o envio de anexo
+    // quebrava antes de chegar à Meta. /tmp é efêmero (some entre invocações),
+    // o que basta para o envio; mídia recebida continua sendo o limite
+    // conhecido do serverless (docs/04-hospedagem.md).
+    const onVercel = Boolean(process.env.VERCEL);
+    const relative = !configured.startsWith('/') && !/^[a-zA-Z]:[\\/]/.test(configured);
+
+    this.root = onVercel && relative ? '/tmp/storage' : resolve(configured);
   }
 
   async save(
