@@ -12,9 +12,9 @@
     }
   },
   "crons": [
-    { "path": "/api/jobs/drain", "schedule": "* * * * *" },
-    { "path": "/api/jobs/health-check", "schedule": "*/30 * * * *" },
-    { "path": "/api/jobs/resync-templates", "schedule": "0 */6 * * *" },
+    { "path": "/api/jobs/drain", "schedule": "0 5 * * *" },
+    { "path": "/api/jobs/health-check", "schedule": "0 6 * * *" },
+    { "path": "/api/jobs/resync-templates", "schedule": "0 7 * * *" },
     { "path": "/api/jobs/cleanup", "schedule": "0 4 * * *" }
   ],
   "rewrites": [

@@ -59,9 +59,15 @@ produção:
 Os quatro cron jobs estão em `vercel.json`. O de dreno roda **a cada minuto** — é ele que faz a retentativa
 acontecer sem alguém clicar.
 
-O plano **Hobby limita cron a uma execução por dia**, o que reduz o dreno agendado a quase nada. O caminho
-feliz continua íntegro (o `waitUntil` processa na hora), mas um evento que falhar só seria retentado no dia
-seguinte. Para o agendamento de minuto valer, é preciso o plano **Pro**.
+O plano **Hobby limita cron a uma execução por dia** — e não só limita: a Vercel **recusa o deploy inteiro**
+quando `vercel.json` tem um cron mais frequente que isso. Foi o que aconteceu do commit da Fase 6 até
+2026-12-02: todo push falhava em segundos, com "Deployment failed", e a produção ficou parada na Fase 5.
+
+Por isso os quatro crons estão **diários** (dreno às 05h, health check às 06h, templates às 07h e limpeza
+às 04h, em UTC). O caminho feliz continua íntegro (o `waitUntil` processa na hora), mas um evento que falhar
+só é retentado no dia seguinte — ou pelo botão de reprocessar na tela da fila. Ao migrar para o plano
+**Pro**, volte o dreno para `* * * * *`, o health check para `*/30 * * * *` e os templates para
+`0 */6 * * *`.
 
 Todas as rotas de `/api/jobs/*` exigem `CRON_SECRET` no header `Authorization: Bearer`. Sem a variável
 configurada elas respondem 403 — preferível a deixar um endereço que processa a fila aberto a quem descobrir
