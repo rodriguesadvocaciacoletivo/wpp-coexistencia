@@ -115,9 +115,19 @@ export class MessageIngestionService {
 
     // Toda mensagem recebida renova a janela de 24h. É esse carimbo que a
     // Fase 4 usa para liberar ou bloquear texto livre no composer.
-    const windowExpiresAt = new Date(
+    //
+    // Só avança, nunca recua: a Meta reentrega o que não recebeu 200 e a fila
+    // pode processar fora de ordem. Uma mensagem atrasada encurtaria a janela
+    // e trocaria a prévia da lista por uma mensagem mais antiga.
+    const candidateWindow = new Date(
       receivedAt.getTime() + WINDOW_HOURS * 3_600_000,
     );
+    const windowExpiresAt =
+      conversation.windowExpiresAt && conversation.windowExpiresAt > candidateWindow
+        ? conversation.windowExpiresAt
+        : candidateWindow;
+    const isNewest =
+      !conversation.lastMessageAt || receivedAt >= conversation.lastMessageAt;
 
     const updated = await this.prisma.conversation.update({
       where: { id: conversation.id },
@@ -127,8 +137,9 @@ export class MessageIngestionService {
         status: 'open',
         resolvedAt: null,
         windowExpiresAt,
-        lastMessageAt: receivedAt,
-        lastMessagePreview: previewOf(content, type),
+        ...(isNewest
+          ? { lastMessageAt: receivedAt, lastMessagePreview: previewOf(content, type) }
+          : {}),
         unreadCount: { increment: 1 },
       },
       include: { contact: true },
