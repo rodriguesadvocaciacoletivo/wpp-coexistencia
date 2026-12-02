@@ -41,8 +41,11 @@ export class WebhooksController {
     private readonly webhooks: WebhooksService,
     config: ConfigService,
   ) {
-    this.verifyToken = config.get<string>('META_WEBHOOK_VERIFY_TOKEN') ?? '';
-    this.appSecret = config.get<string>('META_APP_SECRET') ?? '';
+    // `trim()`: colado no painel da hospedagem, o valor às vezes leva espaço ou
+    // quebra de linha no fim. Um caractere a mais muda o HMAC e TODO webhook
+    // passa a ser recusado como "assinatura inválida", sem outro sintoma.
+    this.verifyToken = (config.get<string>('META_WEBHOOK_VERIFY_TOKEN') ?? '').trim();
+    this.appSecret = (config.get<string>('META_APP_SECRET') ?? '').trim();
   }
 
   /** Verificação de posse da URL, feita uma vez ao cadastrar o webhook. */
