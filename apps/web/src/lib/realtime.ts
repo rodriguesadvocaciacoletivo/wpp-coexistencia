@@ -1,11 +1,11 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { io, type Socket } from 'socket.io-client';
-import { getAccessToken } from './api';
+import { API_URL as API_BASE, getAccessToken } from './api';
 
-const API_URL =
-  (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/api\/?$/, '') ??
-  'http://localhost:3333';
+// Origem da API, sem o `/api`. Com o padrão relativo (`/api`) fica vazia, e o
+// socket conecta na mesma origem da interface — antes caía em localhost.
+const API_URL = API_BASE.replace(/\/api\/?$/, '');
 
 let socket: Socket | null = null;
 

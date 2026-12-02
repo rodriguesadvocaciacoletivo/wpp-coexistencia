@@ -11,7 +11,7 @@ import type { AuthSessionDto } from '@coexistente/shared';
  *
  * Em desenvolvimento, VITE_API_URL aponta para a API rodando em outra porta.
  */
-const API_URL =
+export const API_URL =
   (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ??
   '/api';
 

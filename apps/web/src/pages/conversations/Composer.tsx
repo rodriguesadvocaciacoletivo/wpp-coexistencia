@@ -11,14 +11,13 @@ import {
   X,
 } from 'lucide-react';
 import type { ConversationDto } from '@coexistente/shared';
-import { ApiError, getAccessToken } from '../../lib/api';
+// O mesmo endereço do `apiRequest`. Uma cópia local com padrão
+// `localhost:3333` mandava o envio de mensagem para a máquina do atendente
+// quando VITE_API_URL não estava definida — que é o caso em produção.
+import { API_URL, ApiError, getAccessToken } from '../../lib/api';
 import { Button, cn } from '../../components/ui';
 import { TemplatePicker } from './TemplatePicker';
 import { useConversationWindow } from './use-window-state';
-
-const API_URL =
-  (import.meta.env.VITE_API_URL as string | undefined) ??
-  'http://localhost:3333/api';
 
 type Tab = 'reply' | 'note';
 
