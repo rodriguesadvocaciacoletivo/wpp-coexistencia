@@ -111,6 +111,24 @@ export class MetaGraphService {
   }
 
   /**
+   * Registra o número na Cloud API, definindo o PIN de verificação em duas
+   * etapas. Passo obrigatório do Provedor de Tecnologia para número novo
+   * vindo do Embedded Signup — sem ele o WhatsApp Manager mostra "problema de
+   * conexão do número". NUNCA chamar para número de coexistência: ele já está
+   * registrado, e o registro o tiraria do app WhatsApp Business.
+   */
+  registerPhoneNumber(
+    phoneNumberId: string,
+    token: string,
+    pin: string,
+  ): Promise<{ success?: boolean }> {
+    return this.request(`/${phoneNumberId}/register`, token, undefined, {
+      method: 'POST',
+      body: { messaging_product: 'whatsapp', pin },
+    });
+  }
+
+  /**
    * Assina o app nos webhooks da WABA. Idempotente do lado da Meta.
    *
    * Com `override`, a WABA passa a entregar em `callbackUrl` em vez da URL

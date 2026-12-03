@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { randomInt } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, type Inbox } from '@prisma/client';
 import {
@@ -310,10 +311,24 @@ export class InboxesService {
     // pode levar alguns minutos para refletir `is_on_biz_app` logo após o FINISH.
     const isCoexistence = input.isCoexistence || phoneNumber.is_on_biz_app === true;
 
+    // Número novo (fora do app WhatsApp Business): o Provedor de Tecnologia
+    // registra na Cloud API logo após o Embedded Signup. O PIN de duas etapas
+    // é gerado aqui e não é guardado — se um dia for preciso, a empresa o
+    // redefine no WhatsApp Manager.
     if (!isCoexistence && phoneNumber.platform_type !== 'CLOUD_API') {
-      throw new BadRequestException(
-        'Este número ainda não está registrado na Cloud API. Para mantê-lo no celular, escolha a opção do WhatsApp Business app no popup da Meta; para um número novo, use a conexão manual.',
-      );
+      const pin = String(randomInt(0, 1_000_000)).padStart(6, '0');
+
+      try {
+        await this.meta.registerPhoneNumber(phoneNumber.id, token, pin);
+      } catch (error) {
+        if (error instanceof MetaApiError) {
+          throw new BadRequestException(
+            `A Meta não aceitou registrar o número na Cloud API (${describeMetaError(error)}).`,
+          );
+        }
+
+        throw error;
+      }
     }
 
     const existing = await this.prisma.inbox.findUnique({
