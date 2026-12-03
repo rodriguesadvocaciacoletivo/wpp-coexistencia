@@ -145,7 +145,7 @@ export async function runEmbeddedSignup(
         return;
       }
 
-      let data: { type?: string; event?: string; data?: Record<string, string | undefined> };
+      let data: { type?: string; event?: string; data?: Record<string, unknown> };
 
       try {
         data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
@@ -166,17 +166,25 @@ export async function runEmbeddedSignup(
           return;
         }
 
-        if (!payload.waba_id) {
+        // Versão 5: a conta vem em `messaging_account_ids` (substitui
+        // `waba_id`, mesmo ID) e `is_on_biz_app` diz se é coexistência.
+        // `waba_id` continua aceito por segurança.
+        const accountIds = Array.isArray(payload.messaging_account_ids)
+          ? payload.messaging_account_ids.filter((id): id is string => typeof id === 'string' && id !== '')
+          : [];
+        const wabaId = asText(payload.waba_id) ?? accountIds[0];
+
+        if (!wabaId) {
           settle(() => reject(new Error('A Meta concluiu o fluxo sem informar a conta do WhatsApp Business.')));
           return;
         }
 
         business = {
-          wabaId: payload.waba_id,
-          phoneNumberId: payload.phone_number_id || undefined,
-          businessId: payload.business_id || undefined,
+          wabaId,
+          phoneNumberId: asText(payload.phone_number_id),
+          businessId: asText(payload.business_id),
         };
-        isCoexistence = data.event === COEXISTENCE_FINISH;
+        isCoexistence = data.event === COEXISTENCE_FINISH || payload.is_on_biz_app === true;
         resolveIfReady();
         return;
       }
@@ -188,7 +196,7 @@ export async function runEmbeddedSignup(
         return;
       }
 
-      const errorMessage = payload.error_message;
+      const errorMessage = asText(payload.error_message);
 
       if (data.event.toUpperCase() === 'ERROR' || (data.event === 'CANCEL' && errorMessage)) {
         settle(() => reject(new Error(errorMessage || 'A Meta informou um erro no fluxo de conexão.')));
@@ -234,12 +242,20 @@ export async function runEmbeddedSignup(
         config_id: config.configId,
         response_type: 'code',
         override_default_response_type: true,
+        // Versão 5 do Embedded Signup. As versões 2 e 3 (featureType +
+        // sessionInfoVersion '3') ficaram obsoletas em 15/10/2026: com elas a
+        // Meta abre o fluxo comum e recusa número do app WhatsApp Business
+        // ("o app desse parceiro ainda não foi configurado...", #3441107).
+        // Na v5 a coexistência vem ligada por padrão.
         extras: {
           setup: {},
-          featureType: 'whatsapp_business_app_onboarding',
-          sessionInfoVersion: '3',
+          version: 'v5',
         },
       },
     );
   });
+}
+
+function asText(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined;
 }

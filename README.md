@@ -245,7 +245,7 @@ processo contínuo para hospedar um consumidor.
 **Conexão por Embedded Signup**
 - Opção "Coexistência" na criação da caixa, liberada quando `META_APP_ID`, `META_APP_SECRET` e
   `META_EMBEDDED_SIGNUP_CONFIG_ID` estão configurados. Sem eles, a tela diz exatamente o que falta.
-- Popup oficial da Meta (`featureType: whatsapp_business_app_onboarding`). Nome e agentes são definidos
+- Popup oficial da Meta — Embedded Signup versão 5 (`extras.version: "v5"`), em que a integração do app WhatsApp Business vem ligada por padrão. As versões 2 e 3 ficaram obsoletas em 15/10/2026. Nome e agentes são definidos
   antes do popup, porque o `code` da Meta vale 5 minutos e a caixa é criada no instante em que ele volta.
 - A API troca o `code` pelo token do cliente (`token_type = business`), descobre o número quando o evento
   só traz a WABA, confere `is_on_biz_app` e **não** registra o número — ele já está registrado no app.
